@@ -10,12 +10,12 @@ const Login = () => {
   const { login } = useAuth();
   const navigate = useNavigate();
 
-  const handleLogin = () => {
+  const handleLogin = async () => {
     if (!email || !password) {
       setError("Please enter email and password");
       return;
     }
-    const result = login(email, password);
+    const result = await login(email, password);
     if (result.success) {
       if (result.role === "admin") {
         navigate("/admin");
@@ -23,7 +23,7 @@ const Login = () => {
         navigate("/dashboard");
       }
     } else {
-      setError("Invalid email or password");
+      setError(result.error);
     }
   };
 
@@ -80,11 +80,6 @@ const Login = () => {
           <LogIn size={18} />
           Login
         </button>
-
-        <div className="mt-6 text-xs text-gray-400 text-center">
-          <p>Admin: admin@company.com / admin123</p>
-          <p>Intern: rams@intern.com / intern123</p>
-        </div>
       </div>
     </div>
   );

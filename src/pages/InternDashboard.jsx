@@ -5,41 +5,30 @@ import { Clock, CheckCircle, FileText, Calendar } from "lucide-react";
 import { format } from "date-fns";
 
 const InternDashboard = () => {
-  const { currentUser, addLog } = useAuth();
-  const [clockedIn, setClockedIn] = useState(false);
-  const [clockInTime, setClockInTime] = useState(null);
-  const [clockOutTime, setClockOutTime] = useState(null);
+  const { currentUser, attend, allLogs: logs, latestRecord } = useAuth();
   const [workLog, setWorkLog] = useState("");
-  const [logs, setLogs] = useState([]);
   const [submitted, setSubmitted] = useState(false);
 
+  const clockedIn = Boolean(latestRecord?.clockIn && !latestRecord.clockOut);
+  const isToday =
+    latestRecord && new Date(latestRecord.createdAt).toDateString() === new Date().toDateString();
+  const show = clockedIn || isToday;
+  const clockInTime = show && latestRecord.clockIn ? new Date(latestRecord.clockIn) : null;
+  const clockOutTime = show && latestRecord.clockOut ? new Date(latestRecord.clockOut) : null;
+
   const handleClockIn = () => {
-    const now = new Date();
-    setClockInTime(now);
-    setClockedIn(true);
-    setClockOutTime(null);
     setSubmitted(false);
+    attend("in");
   };
 
-  const handleClockOut = () => {
-    const now = new Date();
-    setClockOutTime(now);
-    setClockedIn(false);
-  };
+  const handleClockOut = () => attend("out");
 
-  const handleSubmitLog = () => {
+  const handleSubmitLog = async () => {
     if (!workLog.trim()) return;
-    const newLog = {
-      internId: currentUser.id,
-      date: format(new Date(), "dd MMM yyyy"),
-      clockIn: clockInTime ? format(clockInTime, "hh:mm a") : "N/A",
-      clockOut: clockOutTime ? format(clockOutTime, "hh:mm a") : "N/A",
-      work: workLog,
-    };
-    addLog(newLog);
-    setLogs([newLog, ...logs]);
-    setWorkLog("");
-    setSubmitted(true);
+    if (await attend("log", workLog)) {
+      setWorkLog("");
+      setSubmitted(true);
+    }
   };
 
   return (

@@ -23,12 +23,17 @@ const AdminDashboard = () => {
   const [internSortBy, setInternSortBy] = useState("name"); // name | department | joinDate
   const [logSortBy, setLogSortBy] = useState("newest"); // newest | oldest | department
 
-  const handleAddIntern = () => {
+  const handleAddIntern = async () => {
     if (!newIntern.name || !newIntern.email || !newIntern.password || !newIntern.department) {
       setFormError("All fields are required.");
       return;
     }
-    addIntern(newIntern);
+    try {
+      await addIntern(newIntern);
+    } catch (err) {
+      setFormError(err.message);
+      return;
+    }
     setNewIntern({ name: "", email: "", password: "", department: "" });
     setFormError("");
     setSuccessMsg("Intern added successfully!");

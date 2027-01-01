@@ -1,121 +1,118 @@
-import { createContext, useContext, useState, useEffect } from "react";
-import { users as initialUsers } from "../data/mockData";
+import { createContext, useContext, useState, useEffect, useCallback } from "react";
+import { format } from "date-fns";
 
 const AuthContext = createContext();
 
-// Helper functions
-const loadFromStorage = (key, fallback) => {
-  try {
-    const stored = localStorage.getItem(key);
-    return stored ? JSON.parse(stored) : fallback;
-  } catch {
-    return fallback;
-  }
+const api = async (url, method = "GET", body) => {
+  const res = await fetch(url, {
+    method,
+    headers: body ? { "Content-Type": "application/json" } : undefined,
+    body: body ? JSON.stringify(body) : undefined,
+  });
+  const data = await res.json().catch(() => ({}));
+  if (!res.ok) throw new Error(data.error || "Request failed");
+  return data;
 };
 
-const saveToStorage = (key, value) => {
-  localStorage.setItem(key, JSON.stringify(value));
-};
+const time = (value) => (value ? format(new Date(value), "hh:mm a") : "N/A");
 
 export const AuthProvider = ({ children }) => {
-  const [currentUser, setCurrentUser] = useState(() =>
-    loadFromStorage("currentUser", null)
-  );
-  const [loginTime, setLoginTime] = useState(() =>
-    loadFromStorage("loginTime", null)
-  );
-  const [internList, setInternList] = useState(() =>
-    loadFromStorage(
-      "internList",
-      initialUsers.filter((u) => u.role === "intern")
-    )
-  );
-  const [allLogs, setAllLogs] = useState(() =>
-    loadFromStorage("allLogs", [])
-  );
+  const [currentUser, setCurrentUser] = useState(null);
+  const [ready, setReady] = useState(false);
+  const [internList, setInternList] = useState([]);
+  const [records, setRecords] = useState([]);
 
-  // Auto-save to localStorage whenever data changes
   useEffect(() => {
-    saveToStorage("currentUser", currentUser);
+    api("/api/auth/me")
+      .then(({ user }) => setCurrentUser(user))
+      .catch(() => {})
+      .finally(() => setReady(true));
+  }, []);
+
+  const refresh = useCallback(async () => {
+    if (!currentUser) return;
+    try {
+      if (currentUser.role === "admin") setInternList(await api("/api/interns"));
+      setRecords(await api("/api/attendance"));
+    } catch (err) {
+      alert(err.message);
+    }
   }, [currentUser]);
 
   useEffect(() => {
-    saveToStorage("loginTime", loginTime);
-  }, [loginTime]);
+    refresh();
+  }, [refresh]);
 
-  useEffect(() => {
-    saveToStorage("internList", internList);
-  }, [internList]);
-
-  useEffect(() => {
-    saveToStorage("allLogs", allLogs);
-  }, [allLogs]);
-
-  const login = (email, password) => {
-    const allUsers = [
-      ...initialUsers.filter((u) => u.role === "admin"),
-      ...internList,
-    ];
-    const user = allUsers.find(
-      (u) => u.email === email && u.password === password
-    );
-    if (user) {
+  const login = async (email, password) => {
+    try {
+      const { user } = await api("/api/auth/login", "POST", { email, password });
+      localStorage.setItem("loginTime", new Date().toISOString());
       setCurrentUser(user);
-      setLoginTime(new Date().toISOString());
       return { success: true, role: user.role };
+    } catch (err) {
+      return { success: false, error: err.message };
     }
-    return { success: false };
   };
 
-  const logout = () => {
+  const logout = async () => {
+    await api("/api/auth/logout", "POST").catch(() => {});
     setCurrentUser(null);
-    setLoginTime(null);
-    localStorage.removeItem("currentUser");
-    localStorage.removeItem("loginTime");
+    setInternList([]);
+    setRecords([]);
   };
 
-  const addIntern = (intern) => {
-    const newIntern = {
-      ...intern,
-      id: Date.now(),
-      role: "intern",
-      joinDate: new Date().toISOString().split("T")[0],
-    };
-    setInternList((prev) => {
-      const updated = [...prev, newIntern];
-      saveToStorage("internList", updated);
-      return updated;
-    });
+  const addIntern = async (intern) => {
+    await api("/api/interns", "POST", intern);
+    await refresh();
   };
 
-  const removeIntern = (id) => {
-    setInternList((prev) => {
-      const updated = prev.filter((i) => i.id !== id);
-      saveToStorage("internList", updated);
-      return updated;
-    });
+  const removeIntern = async (id) => {
+    try {
+      await api(`/api/interns?id=${id}`, "DELETE");
+      await refresh();
+    } catch (err) {
+      alert(err.message);
+    }
   };
 
-  const addLog = (log) => {
-    setAllLogs((prev) => {
-      const updated = [log, ...prev];
-      saveToStorage("allLogs", updated);
-      return updated;
-    });
+  const attend = async (action, work) => {
+    try {
+      await api("/api/attendance", "POST", { action, work });
+      await refresh();
+      return true;
+    } catch (err) {
+      alert(err.message);
+      return false;
+    }
   };
+
+  const allLogs = records
+    .filter((r) => r.work)
+    .map((r) => ({
+      internId: r.internId,
+      date: format(new Date(r.createdAt), "dd MMM yyyy"),
+      clockIn: time(r.clockIn),
+      clockOut: time(r.clockOut),
+      work: r.work,
+    }));
+
+  const storedTime = localStorage.getItem("loginTime");
+
+  if (!ready) return null;
 
   return (
     <AuthContext.Provider
       value={{
         currentUser,
-        loginTime: loginTime ? new Date(loginTime) : null,
+        loginTime: storedTime ? new Date(storedTime) : null,
         login,
         logout,
         internList,
         addIntern,
         removeIntern,
         allLogs,
-        addLog,
+        latestRecord: records[0],
+        attend,
       }}
     >
       {children}
